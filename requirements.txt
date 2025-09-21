@@ -7,3 +7,4 @@ pandas
 tabulate
 python-multipart
 psycopg2
+pytest

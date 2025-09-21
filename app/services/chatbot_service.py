@@ -10,13 +10,13 @@ from app.services.memory_service import save_message, get_last_messages, init_db
 # Initialize DB when service starts
 init_db()
 
-def process_user_query(session_id: str, query: str) -> dict:
-    # Save query in memory
-    save_message(session_id, query)
 
-    # Get last 10 messages for context
+def process_user_query(session_id: str, query: str) -> dict:
+    # Get last 10 query-response pairs for context
     history = get_last_messages(session_id, 10)
-    conversation_history = "\n".join([f"User: {q}" for q in history])
+    conversation_history = "\n".join(
+        [f"User: {q}\nBot: {r}" for q, r in history if q or r]
+    )
 
     # Context-aware filtering
     context_prompt = CHATBOT_CONTEXT_PROMPT.format(
@@ -27,11 +27,13 @@ def process_user_query(session_id: str, query: str) -> dict:
 
     # Reject irrelevant queries
     if "assist only with data queries" in context_response.lower():
+        save_message(session_id, query, context_response)
         return {"sql_query": None, "explanation": context_response}
 
     # Handle explicit "explain" queries
     if "explain" in query.lower():
         explanation = f"This SQL query is designed to retrieve relevant columns or rows efficiently.\n\nContext:\n{query}"
+        save_message(session_id, query, explanation)
         return {"sql_query": None, "explanation": explanation}
 
     # Run NL2SQL pipeline
@@ -41,9 +43,14 @@ def process_user_query(session_id: str, query: str) -> dict:
 
     # Validate SQL
     if not validate_sql(sql_query):
-        return {"sql_query": None, "explanation": "Generated SQL is invalid."}
+        response = "Generated SQL is invalid."
+        save_message(session_id, query, response)
+        return {"sql_query": None, "explanation": response}
 
     # Optimize SQL
     optimized_sql = optimize_sql(sql_query)
+
+    # Save user query + bot SQL reply
+    save_message(session_id, query, optimized_sql)
 
     return {"sql_query": optimized_sql, "explanation": None}
